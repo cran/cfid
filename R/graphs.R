@@ -492,9 +492,12 @@ pwg <- function(g, gamma) {
 #'
 #' @param p A list representing a parallel worlds graph from `pwg`.
 #' @param gamma A `counterfactual_conjunction` object.
+#' @param union_parents A `logical` value. If `TRUE`, a merged vertex also
+#' inherits the parents of the vertex that was merged into it. Otherwise,
+#' only the parents of the remaining vertex are kept.
 #' @return A `dag` object representing the counterfactual graph.
 #' @noRd
-cg <- function(p, gamma) {
+cg <- function(p, gamma, union_parents = FALSE) {
   A <- p$adjacency
   A_cg <- p$adjacency
   latent <- p$latent
@@ -559,9 +562,15 @@ cg <- function(p, gamma) {
             }
             eq_val[[v]] <- update_equivalence(eq_val[[v]], a, b)
             if (same_var) {
+              # The merged vertex inherits the parents of alpha and
+              # the children of both alpha and beta
               ch_beta <- children(beta_ix, A)
-              A_cg[pa_beta, alpha_ix] <- 1L
               A_cg[alpha_ix, ch_beta] <- 1L
+              if (union_parents) {
+                # The parents of beta, including those inherited from
+                # previously merged vertices
+                A_cg[parents(beta_ix, A_cg), alpha_ix] <- 1L
+              }
               keep[beta_ix] <- FALSE
               merged <- c(
                 merged,
@@ -588,17 +597,18 @@ cg <- function(p, gamma) {
   labels_cg <- attr(cg_dag, "labels")
   label_ix <- seq_along(labels_cg)
   for (i in seq_along(merged)) {
-    for (g in gamma_ix) {
-      g_temp <- gamma[[g]]
-      g_obs <- g_temp$obs
-      if (length(merged[[i]]$original$obs) == 0L) {
+    # Variables of gamma never correspond to vertices fixed by interventions
+    if (length(merged[[i]]$original$obs) == 0L) {
+      for (g in gamma_ix) {
+        g_temp <- gamma[[g]]
+        g_obs <- g_temp$obs
         g_temp$obs <- integer(0L)
-      }
-      if (identical(g_temp, merged[[i]]$original)) {
-        gamma[[g]] <- merged[[i]]$replacement
-        gamma[[g]]$obs <- g_obs
-        gamma_ix <- setdiff(gamma_ix, g)
-        break
+        if (identical(g_temp, merged[[i]]$original)) {
+          gamma[[g]] <- merged[[i]]$replacement
+          gamma[[g]]$obs <- g_obs
+          gamma_ix <- setdiff(gamma_ix, g)
+          break
+        }
       }
     }
     for (l in label_ix) {
@@ -617,7 +627,7 @@ cg <- function(p, gamma) {
       sub_match <- FALSE
       if (identical(gamma[[g]]$var, labels_cg[[l]]$var)) {
         if (length(labels_cg[[l]]$obs) > 0L) {
-          if (gamma[[g]]$obs == labels_cg[[l]]$obs) {
+          if (identical(gamma[[g]]$obs, labels_cg[[l]]$obs)) {
             var_match <- TRUE
           }
         } else {
@@ -629,6 +639,11 @@ cg <- function(p, gamma) {
       }
       if (var_match && sub_match) {
         query_vars[g] <- l
+        # A non-fixed vertex takes precedence over a vertex fixed by an
+        # intervention with the same value in another world
+        if (length(labels_cg[[l]]$obs) == 0L) {
+          break
+        }
       }
     }
   }
@@ -879,8 +894,9 @@ export_graph <- function(g, type = c("dagitty", "causaleffect", "dosearch"),
 #'
 #' @param g A `dag` object.
 #' @param gamma A `counterfactual_conjunction` object.
+#' @param union_parents A `logical` value passed to `cg`.
 #' @return A `dag` representing the counterfactual graph.
 #' @noRd
-make_cg <- function(g, gamma) {
-  cg(pwg(g, gamma), gamma)
+make_cg <- function(g, gamma, union_parents = FALSE) {
+  cg(pwg(g, gamma), gamma, union_parents)
 }

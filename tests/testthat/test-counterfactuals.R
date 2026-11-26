@@ -91,6 +91,15 @@ test_that("produces conflicts", {
   expect_error(check_conflicts(v1, list(v2, v3)))
 })
 
+test_that("interventions are matched by name", {
+  v1 <- cf("Y", 0L, c(X = 0L, Z = 1L))
+  v2 <- cf("Y", 1L, c(Z = 0L, X = 1L))
+  expect_length(trivial_conflicts(list(v1, v2)), 0L)
+  expect_length(conj(v1, v2), 2L)
+  expect_false(cf_in(list(v1), list(v2)))
+  expect_true(cf_in(list(v1), list(v2, v1)))
+})
+
 # Value extraction --------------------------------------------------------
 
 test_that("both obs and int values received", {

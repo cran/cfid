@@ -89,6 +89,19 @@ test_that("generated worlds", {
   expect_identical(p1$n_worlds, 3L)
 })
 
+test_that("merged vertices inherit the parents of the remaining vertex", {
+  h <- dag("X -> Y")
+  gamma2 <- conj(cf("Y", 0L, c(X = 0L)), cf("X", 0L))
+  cg1 <- cfid:::make_cg(h, gamma2)
+  cg2 <- cfid:::make_cg(h, gamma2, union_parents = TRUE)
+  lab1 <- vapply(attr(cg1$graph, "labels"), format, character(1L))
+  lab2 <- vapply(attr(cg2$graph, "labels"), format, character(1L))
+  expect_identical(lab1, c("x", "Y_{x}", "X"))
+  expect_identical(lab2, c("x", "Y_{x}", "X"))
+  expect_identical(cg1$graph[3L, 2L], 0L)
+  expect_identical(cg2$graph[3L, 2L], 1L)
+})
+
 # Graph operations --------------------------------------------------------
 
 A <- matrix(

@@ -128,4 +128,9 @@ Useful links:
 \author{
 \strong{Maintainer}: Santtu Tikka \email{santtuth@gmail.com} (\href{https://orcid.org/0000-0003-4039-4342}{ORCID})
 
+Authors:
+\itemize{
+  \item Santtu Tikka \email{santtuth@gmail.com} (\href{https://orcid.org/0000-0003-4039-4342}{ORCID})
+}
+
 }

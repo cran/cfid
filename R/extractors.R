@@ -131,7 +131,8 @@ obs <- function(gamma) {
 #' @noRd
 val <- function(x, gamma) {
   for (y in gamma) {
-    if (identical(x$var, y$var) && identical(x$sub, y$sub)) {
+    if (identical(x$var, y$var) && identical(x$sub, y$sub) &&
+        length(y$obs) > 0L) {
       return(y$obs)
     }
   }

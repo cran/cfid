@@ -158,6 +158,39 @@ print.counterfactual_variable <- function(x, ...) {
 #' @export
 cf <- counterfactual_variable
 
+#' Match counterfactual variables
+#'
+#' A replacement for `%in%` for lists of counterfactual variables. The
+#' operator `%in%` coerces lists to character vectors by deparsing, which
+#' drops the names of intervention vectors whose values form a sequence,
+#' e.g., both `c(X = 0, Z = 1)` and `c(Z = 0, X = 1)` become `0:1`.
+#'
+#' @param x A `list` of `counterfactual_variable` objects.
+#' @param table A `list` of `counterfactual_variable` objects.
+#' @return A `logical` vector indicating which elements of `x` are in `table`.
+#' @noRd
+cf_in <- function(x, table) {
+  cf_key(x) %in% cf_key(table)
+}
+
+#' Unique character representation of counterfactual variables
+#'
+#' @param x A `list` of `counterfactual_variable` objects.
+#' @return A `character` vector.
+#' @noRd
+cf_key <- function(x) {
+  vapply(
+    x,
+    function(y) {
+      paste0(
+        y$var, "|", comma_sep(y$obs), "|",
+        comma_sep(names(y$sub), "=", y$sub)[length(y$sub) > 0L]
+      )
+    },
+    character(1L)
+  )
+}
+
 #' Check for consistent value assignments between counterfactual variables
 #'
 #' @param x A `counterfactual_variable` object.

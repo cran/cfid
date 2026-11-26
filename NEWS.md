@@ -1,3 +1,20 @@
+# cfid 0.2.0
+
+  * Fixed several issues in the ID* and IDC* algorithms that could result in non-identifiable conditional counterfactual queries being reported as identifiable and vice versa, and in incorrect identifying functionals. Thanks to Sifei Li and Fabio Zanasi for reporting the issues.
+  * ID* now assigns each summation variable of the counterfactual graph a value that differs from the observed and intervened values of the same variable. Previously such conflicts could go undetected.
+  * Line 4 of IDC* now adds the intervention only to the descendants of the conditioning variable in the counterfactual graph, including the descendants among the remaining conditioning variables, and checks d-separation conditionally on the remaining conditioning variables.
+  * The identifiability of a conditional query no longer depends on the order of the conditioning variables.
+  * The denominator of a conditional query is now identified from the original conditioning conjunction instead of its counterfactual graph representation.
+  * Summation variables that appear in the interventions of a term are now correctly denoted as summation variables in the output formulas.
+  * Counterfactual variables with several interventions are no longer confused with each other when the intervention values form a sequence (e.g., `y_{x,z'}` and `y_{z,x'}`), which previously resulted in spurious inconsistency errors.
+  * Observed variables are no longer matched to vertices fixed by an intervention with the same value when constructing the counterfactual graph.
+  * Merged vertices of the counterfactual graph now inherit only the parents of the remaining vertex, as in Shpitser and Pearl (2008), except when checking the conditions of line 4 of IDC*.
+  * Variables of `gamma` that are implied by `delta` are now removed from conditional queries, and a query with all variables of `gamma` implied by `delta` has probability 1.
+
+# cfid 0.1.9
+
+  * Fixed two issues related to rare scenarios that resulted in the query being incorrectly identified.
+
 # cfid 0.1.8
 
   * Fixed an issue where some identifiable queries were incorrectly deemed nonidentifiable when multiple counterfactual variables shared a compatible subscript.

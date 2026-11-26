@@ -74,7 +74,7 @@ test_that("inconsistent", {
 })
 
 test_that("remove tautology", {
-  out <- identifiable(g1, conj(v1, v2, v3, v3, v8))
+  out <- identifiable(g1, conj(v1, v2, v3, v4, v8))
   expect_true(out$id)
 })
 
@@ -119,7 +119,7 @@ test_that("length zero delta via recursion", {
 
 test_that("inconsistent in counterfactual graph", {
   h <- dag("X -> Z -> Y")
-  d1 <- conj(cf("Z", 0), cf("Z", 1, c("X" = 0)))
+  d1 <- conj(cf("Z", 0), cf("Z", 1, c("X" = 0)), cf("X", 0))
   out <- identifiable(h, d1)
   expect_true(out$id)
   expect_identical(out$formula$terms[[1]], probability(val = 0L))
@@ -131,11 +131,30 @@ test_that("inconsistent interventions", {
   expect_false(identifiable(h, d1)$id)
 })
 
-test_that("inconsitent within c-component", {
-  out <- identifiable(g1, conj(v1, v2, v3, v6))
-  expect_true(out$id)
-  expect_identical(out$formula$terms[[1]], probability(val = 0L))
+test_that("single c-component not identifiable", {
+  h <- dag("X -> Y; X <-> Y")
+  d1 <- conj(cf("Y", 0, c("X" = 0)), cf("Y", 0))
+  expect_false(identifiable(h, d1)$id)
 })
+
+test_that("single c-component marginalization", {
+  h <- dag("X -> Y; X <-> Y <-> Z; Z -> Y")
+  d1 <- conj(cf("Y", 0, c("X" = 0)))
+  out <- identifiable(h, d1)
+  expect_true(out$id)
+  expect_identical(
+    format(out$formula),
+    "P_{x}(y)"
+  )
+})
+
+# test_that("inconsistent within c-component", {
+#   h <- dag("X -> Y; X <-> Y")
+#   d1 <- conj(cf("Y", 0, c("X" = 0)), cf("Y", 0))
+#   out <- identifiable(h, d1)
+#   expect_true(out$id)
+#   expect_identical(out$formula$terms[[1]], probability(val = 0L))
+# })
 
 test_that("nonidentifiable c-component", {
   h <- dag("Z -> X -> Y")
@@ -144,13 +163,112 @@ test_that("nonidentifiable c-component", {
   expect_false(out$id)
 })
 
-test_that("duplicate but compatible intervention is ok", {
+test_that("not identifiable via incompatible sum", {
   h <- dag("E -> S -> T -> W; E -> W; E <-> T; S <-> W")
   d1 <- cf("W", 0, sub = c(E = 0, T = 0))
   d2 <- cf("T", 0)
   q1 <- conj(d1, d2)
   out <- identifiable(h, q1)
+  expect_false(out$id)
+})
+
+test_that("identifiability does not depend on the order of delta", {
+  h <- dag(
+    "V1 -> V3; V2 -> V3; V2 -> V4; V2 -> V5; V3 -> V5; V4 -> V5;
+     V1 <-> V4; V3 <-> V4"
+  )
+  g1 <- conj(cf("V5", 0L, c(V1 = 0L)))
+  e1 <- cf("V3", 0L, c(V2 = 0L))
+  e2 <- cf("V2", 0L)
+  expect_false(identifiable(h, g1, conj(e1, e2))$id)
+  expect_false(identifiable(h, g1, conj(e2, e1))$id)
+})
+
+test_that("summation variables differ from observed and intervened values", {
+  h <- dag("V1 -> V2; V1 -> V4; V2 -> V3; V3 -> V5; V1 <-> V5; V2 <-> V5")
+  out <- identifiable(
+    h,
+    cf("V5", 0L, c(V1 = 0L)),
+    conj(cf("V4", 0L), cf("V2", 0L))
+  )
+  expect_false(out$id)
+})
+
+test_that("interventions are added to descendants in delta", {
+  h <- dag(
+    "V1 -> V4; V1 -> V5; V1 -> V6; V2 -> V3; V2 -> V6; V3 -> V5; V3 -> V6;
+     V4 -> V5"
+  )
+  out <- identifiable(
+    h,
+    cf("V6", 0L, c(V1 = 0L)),
+    conj(cf("V5", 0L), cf("V2", 0L))
+  )
   expect_true(out$id)
+  h <- dag(
+    "V1 -> V6; V1 -> V7; V2 -> V3; V2 -> V6; V3 -> V4; V3 -> V5; V3 -> V6;
+     V4 -> V7; V1 <-> V4; V3 <-> V7"
+  )
+  out <- identifiable(
+    h,
+    cf("V6", 0L, c(V1 = 0L)),
+    conj(cf("V7", 0L), cf("V2", 0L))
+  )
+  expect_true(out$id)
+  expect_false(grepl("v1'", format(out$formula), fixed = TRUE))
+})
+
+test_that("d-separation is conditional on the remaining delta", {
+  h <- dag("Y <-> D; W -> D")
+  out <- identifiable(h, cf("W", 0L), conj(cf("Y", 0L), cf("D", 0L)))
+  expect_identical(
+    format(out$formula),
+    "\\frac{P_{w}(y,d)P(w)}{\\sum_{w^*} P_{w^*}(y,d)P(w^*)}"
+  )
+})
+
+test_that("the denominator is identified from delta", {
+  h <- dag("X -> Y; Z -> Y")
+  out <- identifiable(
+    h,
+    cf("Z", 0L, c(X = 0L)),
+    conj(cf("X", 0L), cf("Y", 0L, c(Z = 0L)))
+  )
+  expect_identical(format(out$formula), "P(z)")
+  h <- dag("X -> Y; Y -> Z; X <-> Y")
+  out <- identifiable(h, cf("Y", 0L, c(X = 0L)), cf("Z", 0L, c(Y = 0L)))
+  expect_identical(format(out$formula), "P_{x}(y)")
+})
+
+test_that("variables of gamma implied by delta", {
+  h <- dag("X -> Y")
+  out <- identifiable(h, conj(cf("Y", 0L), cf("X", 0L)), cf("Y", 0L))
+  expect_identical(
+    format(out$formula),
+    "\\frac{P(x)P_{x}(y)}{\\sum_{x^*} P(x^*)P_{x^*}(y)}"
+  )
+  out <- identifiable(h, cf("Y", 0L), conj(cf("Y", 0L), cf("X", 0L)))
+  expect_true(out$id)
+  expect_equal(out$formula$terms[[1L]]$val, 1L)
+})
+
+test_that("observations are not confused with fixed vertices", {
+  h <- dag(
+    "V1 V2 V3 V4 V5 V6; V2 -> V5; V4 -> V6; V5 -> V6;
+     V1 <-> V4; V2 <-> V5; V5 <-> V6"
+  )
+  out <- identifiable(
+    h,
+    cf("V2", 0L, c(V1 = 0L)),
+    conj(cf("V1", 0L), cf("V6", 0L))
+  )
+  expect_identical(
+    format(out$formula),
+    paste0(
+      "\\frac{\\sum_{v4,v5} P_{v4}(v2,v5,v6)P(v4,v1)}",
+      "{\\sum_{v2^*,v4,v5} P(v1,v4)P_{v4}(v2^*,v5,v6)}"
+    )
+  )
 })
 
 # ID and IDC --------------------------------------------------------------

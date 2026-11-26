@@ -34,6 +34,8 @@ id_star <- function(g, gamma) {
   gamma_var <- vars(gamma)
   gamma_obs <- obs(gamma)
   gamma_obs_var <- vars(gamma_obs)
+  evs_u <- unlist(evs(gamma_prime))
+  evs_df <- data.frame(var = names(evs_u), val = evs_u)
   merged <- tmp$merged
   comp <- c_components(g_prime)
   n_comp <- length(comp)
@@ -44,14 +46,38 @@ id_star <- function(g, gamma) {
     form_terms <- vector(mode = "list", length = n_comp)
     nonid_factors <- rep(TRUE, n_comp)
     prob_zero <- FALSE
+    # Each vertex of G' is a distinct counterfactual variable. The vertices
+    # not in gamma' are summed over, so each of them is assigned a new value
+    # that differs from all other values of the same variable in the event.
+    # Otherwise, a summation variable could be mistaken for an observed or an
+    # intervened value of another vertex of the same variable.
+    lab_var <- vars(lab_prime)
+    v_ix <- which(!attr(g_prime, "latent") & !assigned(lab_prime))
+    v_val <- integer(length(lab_prime))
+    v_free <- logical(length(lab_prime))
+    for (k in v_ix) {
+      gamma_val <- val(lab_prime[[k]], gamma_prime)
+      if (is.null(gamma_val)) {
+        used_val <- c(
+          evs_df[evs_df$var == lab_var[k], , drop = FALSE]$val,
+          v_val[v_free & lab_var == lab_var[k]]
+        )
+        v_val[k] <- ifelse_(length(used_val) > 0L, 1L + max(used_val), 0L)
+        v_free[k] <- TRUE
+      } else {
+        v_val[k] <- gamma_val
+      }
+    }
+    sumset <- unique(lab_var[v_free])
     for (i in seq_len(n_comp)) {
       s_var <- vars(comp[[i]])
+      s_ix <- which(cf_in(lab_prime, comp[[i]]))
       s_sub <- setdiff(v_g, s_var)
       n_terms <- length(comp[[i]])
       sub_new <- vector(mode = "list", length = n_terms)
       for (j in seq_len(n_terms)) {
-        gamma_val <- val(comp[[i]][[j]], gamma_prime)
-        comp[[i]][[j]]$obs <- ifelse_(is.null(gamma_val), 0L, gamma_val)
+        k_ix <- which(cf_in(lab_prime, comp[[i]][j]))
+        comp[[i]][[j]]$obs <- v_val[k_ix]
         sub_var <- names(comp[[i]][[j]]$sub)
         s_sub_j <- setdiff(s_sub, sub_var)
         s_len <- length(s_sub_j)
@@ -62,14 +88,28 @@ id_star <- function(g, gamma) {
             s_val <- unlist(evs(gamma_obs)[obs_ix])
             sub_new[[j]][names(s_val)] <- s_val
           }
+          sum_ix <- which(sumset %in% s_sub_j)
+          if (length(sum_ix) > 0) {
+            for (k in sum_ix) {
+              max_ev <- 0L
+              if (sumset[k] %in% evs_df$var) {
+                max_ev <- 1L + max(
+                  evs_df[evs_df$var == sumset[k], , drop = FALSE]$val
+                )
+              }
+              sub_new[[j]][sumset[k]] <- max_ev # represent summation
+            }
+          }
+          # The intervention value of a variable is the value of the
+          # vertex of that variable that is an ancestor of this vertex in G'
+          an_ix <- setdiff(intersect(ancestors(k_ix, g_prime), v_ix), s_ix)
+          an_ix <- an_ix[lab_var[an_ix] %in% s_sub_j]
+          sub_new[[j]][lab_var[an_ix]] <- v_val[an_ix]
           comp[[i]][[j]]$sub <- c(comp[[i]][[j]]$sub, sub_new[[j]])
         }
       }
-      sumset <- setdiff(v_g, gamma_var)
-      sub_new_reduce <- names(
-        Reduce(function(x, y) intersect(names(x), names(y)), sub_new)
-      )
-      free_vars[[i]] <- intersect(sumset, union(sub_new_reduce, s_var))
+      # The summation variables of this level and their values
+      free_vars[[i]] <- set_names(v_val[v_free], lab_var[v_free])
       s_conj <- try(
         do.call(counterfactual_conjunction, comp[[i]]), silent = TRUE
       )
@@ -100,16 +140,32 @@ id_star <- function(g, gamma) {
       form_out <- functional(terms = form_terms)
     }
     return(list(id = TRUE, formula = form_out))
-
+  }
+  # Consider the case where the variables in gamma is a subset of S
+  # (single c-component)
+  gamma_vars <- unique(vars(gamma_prime))
+  s_vars <- unique(vars(comp[[1L]]))
+  sumset <- character(0L)
+  if (!setequal(gamma_vars, s_vars)) {
+    sumset <- setdiff(s_vars, gamma_vars)
+    for (i in seq_along(sumset)) {
+      max_ev <- 0L
+      if (sumset[i] %in% evs_df$var) {
+        max_ev <- 1L + max(
+          evs_df[evs_df$var == sumset[i], , drop = FALSE]$val
+        )
+      }
+      gamma_prime <- gamma_prime + cf(sumset[i], max_ev)
+    }
   }
   # Line 7
-  gamma_sub <- subs(gamma)
+  gamma_sub <- subs(gamma_prime)
   gamma_cfvar <- cfvars(gamma_prime)
   gamma_sub_var <- lapply(gamma_sub, names)
   # Simplify subscripts to ancestors
   for (i in seq_along(gamma_prime)) {
     if (length(gamma_sub_var[[i]]) > 0L) {
-      g_ix <- which(lab_prime %in% gamma_cfvar[i])
+      g_ix <- which(cf_in(lab_prime, gamma_cfvar[i]))
       an <- ancestors(g_ix, g_prime)
       an_var <- vars(lab_prime[an])
       an_sub <- which(gamma_sub_var[[i]] %in% an_var)
@@ -146,8 +202,12 @@ id_star <- function(g, gamma) {
       }
     }
   }
+  if (length(sumset) > 0) {
+    free_vars <- which(!vars(gamma_prime) %in% sumset)
+    gamma_prime <- gamma_prime[free_vars]
+  }
   lab <- attr(g, "labels")
-  obs <- vals(gamma_prime)
+  obs <- unique(vals(gamma_prime))
   obs_var <- vars(obs)
   obs_ix <- which(lab %in% obs_var)
   obs_an <- ancestors(obs_ix, g)
@@ -189,34 +249,72 @@ idc_star <- function(g, gamma, delta) {
   if (!tmp$consistent) {
     return(list(id = TRUE, formula = probability(val = 0L)))
   }
-  gamma_orig_ix <- which(gamma_delta %in% gamma)
-  delta_orig_ix <- which(gamma_delta %in% delta)
-  g_prime <- tmp$graph
-  lab <- attr(g, "labels")
-  lab_prime <- attr(g_prime, "labels")
-  gamma_ix <- which(lab %in% vars(gamma))
+  gamma_orig_ix <- which(cf_in(gamma_delta, gamma))
+  delta_orig_ix <- which(cf_in(gamma_delta, delta))
+  # Variables of gamma that correspond to the same vertex of G' with the same
+  # value as some variable of delta are implied by delta
+  gamma_given <- cf_in(
+    .subset(tmp$conjunction, gamma_orig_ix),
+    .subset(tmp$conjunction, delta_orig_ix)
+  )
+  if (all(gamma_given)) {
+    return(list(id = TRUE, formula = probability(val = 1L)))
+  }
+  gamma_orig_ix <- gamma_orig_ix[!gamma_given]
   gamma_prime <- tmp$conjunction[gamma_orig_ix]
-  gamma_prime_ix <- which(lab_prime %in% cfvars(gamma_prime))
   delta_prime <- tmp$conjunction[delta_orig_ix]
-  delta_var <- vars(delta_prime)
-  delta_cfvar <- cfvars(delta_prime)
+  # Line 4 uses a counterfactual graph where vertices are merged based on the
+  # values in delta only. Otherwise the graph could imply independencies that
+  # hold only for the specific values of gamma.
+  gamma_orig <- gamma_delta[gamma_orig_ix]
+  delta_orig <- gamma_delta[delta_orig_ix]
+  n_gamma <- length(gamma_orig)
+  tmp_delta <- make_cg(
+    g,
+    structure(
+      c(cfvars(gamma_orig), delta_orig),
+      class = "counterfactual_conjunction"
+    ),
+    union_parents = TRUE
+  )
+  g_prime <- tmp_delta$graph
+  lab_prime <- attr(g_prime, "labels")
+  gamma_orig_prime <- .subset(tmp_delta$conjunction, seq_len(n_gamma))
+  delta_orig_prime <- .subset(
+    tmp_delta$conjunction,
+    n_gamma + seq_along(delta_orig)
+  )
+  gamma_prime_ix <- which(cf_in(lab_prime, cfvars(gamma_orig_prime)))
+  delta_cfvar <- cfvars(delta_orig_prime)
   fixed_ix <- fixed(g_prime)
-  delta_nonfixed <- which(delta_cfvar %in% lab_prime)
+  delta_nonfixed <- which(cf_in(delta_cfvar, lab_prime))
   for (i in delta_nonfixed) {
-    d_prime_ix <- which(lab_prime %in% delta_cfvar[i])
+    d_prime_ix <- which(cf_in(lab_prime, delta_cfvar[i]))
+    # Rule 2 of do-calculus in G': the remaining conditioning variables
+    # are also conditioned on
+    delta_rest_ix <- setdiff(which(cf_in(lab_prime, delta_cfvar)), d_prime_ix)
     g_temp <- g_prime
     g_temp[d_prime_ix, ] <- 0L
-    if (dsep(g_temp, d_prime_ix, gamma_prime_ix, fixed_ix)) {
-      d_ix <- which(lab %in% delta_var[i])
-      de <- intersect(descendants(d_ix, g), gamma_ix)
-      new_sub <- set_names(delta_prime[[i]]$obs, delta_prime[[i]]$var)
-      de_gamma <- which(vars(gamma) %in% lab)
-      for (j in de_gamma) {
-        if (!delta_prime[[i]]$var %in% names(gamma_prime[[j]]$sub)) {
-          gamma_prime[[j]]$sub <- c(gamma_prime[[j]]$sub, new_sub)
-        }
-      }
-      return(idc_star(g, gamma_prime, delta_prime[-i]))
+    if (dsep(g_temp, d_prime_ix, gamma_prime_ix,
+             union(fixed_ix, delta_rest_ix))) {
+      # The intervention only affects the descendants of y_x in G',
+      # including those that remain in delta'. The original variables are
+      # used, because the vertices of G' may have been merged based on the
+      # value of y_x, which is no longer part of the conditional query.
+      de_prime <- lab_prime[descendants(d_prime_ix, g_prime)]
+      new_sub <- set_names(
+        delta_orig_prime[[i]]$obs,
+        delta_orig_prime[[i]]$var
+      )
+      # Several variables of delta may correspond to the same vertex of G'
+      delta_keep <- !cf_in(delta_cfvar, delta_cfvar[i])
+      gamma_new <- add_intervention(
+        gamma_orig, gamma_orig_prime, de_prime, new_sub
+      )
+      delta_new <- add_intervention(
+        delta_orig[delta_keep], delta_orig_prime[delta_keep], de_prime, new_sub
+      )
+      return(idc_star(g, gamma_new, delta_new))
     }
   }
   gamma_delta <- gamma_prime + delta_prime
@@ -224,24 +322,58 @@ idc_star <- function(g, gamma, delta) {
   if (out$id) {
     if ((is.probability(out$formula) && length(out$formula$val) == 0L) ||
         is.functional(out$formula)) {
-      if (identical(gamma_prime, gamma_delta)) {
-        out$formula <- probability(val = 1L)
-      } else if (is.probability(out$formula)) {
-        gamma_vars <- which(vars(out$formula$var) %in% vars(gamma_prime))
-        delta_vars <- which(vars(out$formula$var) %in% vars(delta_prime))
+      # The vertices of G' may have been merged based on the values in gamma,
+      # so the denominator is identified from delta instead of delta'
+      if (!delta_out$id) {
+        return(list(id = FALSE, formula = NULL))
+      }
+      num <- out$formula
+      den <- delta_out$formula
+      cond_form <- FALSE
+      if (is.probability(num) && is.probability(den) &&
+          length(den$val) == 0L) {
+        gamma_vars <- which(vars(num$var) %in% vars(gamma_prime))
+        delta_vars <- which(vars(num$var) %in% vars(delta_prime))
+        cond_form <- length(intersect(gamma_vars, delta_vars)) == 0L &&
+          setequal(cf_key(den$do), cf_key(num$do)) &&
+          setequal(cf_key(den$var), cf_key(num$var[delta_vars]))
+      }
+      if (cond_form) {
         out$formula <- probability(
-          var = out$formula$var[gamma_vars],
-          do = out$formula$do,
-          cond = out$formula$var[delta_vars]
+          var = num$var[gamma_vars],
+          do = num$do,
+          cond = num$var[delta_vars]
         )
       } else {
-        num <- out$formula
-        den <- id_star(g, delta_prime)$formula
         out$formula <- functional(numerator = num, denominator = den)
       }
     }
   }
   out
+}
+
+#' Add an Intervention to Descendants in a Counterfactual Conjunction
+#'
+#' @param gamma A `counterfactual_conjunction` object.
+#' @param gamma_prime A `list` of `counterfactual_variable` objects of the
+#' same length as `gamma` giving the vertices of the counterfactual graph
+#' that correspond to the variables of `gamma`.
+#' @param de A `list` of `counterfactual_variable` objects (without value
+#' assignments) corresponding to the descendants of the intervened
+#' variable in the counterfactual graph.
+#' @param new_sub A named `integer` vector of length one giving the
+#' intervention.
+#' @return A modified version of `gamma` where `new_sub` has been added to
+#' the subscripts of those counterfactual variables whose vertices are in `de`.
+#' @noRd
+add_intervention <- function(gamma, gamma_prime, de, new_sub) {
+  for (j in seq_along(gamma)) {
+    if (cf_in(list(cfvar(gamma_prime[[j]])), de) &&
+        !names(new_sub) %in% names(gamma[[j]]$sub)) {
+      gamma[[j]]$sub <- c(gamma[[j]]$sub, new_sub)
+    }
+  }
+  gamma
 }
 
 #' The ID Algorithm

@@ -2,6 +2,10 @@
 % Please edit documentation in R/cf_conjunction.R, R/cf_variable.R
 \name{counterfactual_conjunction}
 \alias{counterfactual_conjunction}
+\alias{as.counterfactual_conjunction}
+\alias{as.counterfactual_conjunction.list}
+\alias{as.counterfactual_conjunction.counterfactual_variable}
+\alias{as.counterfactual_conjunction.default}
 \alias{format.counterfactual_conjunction}
 \alias{print.counterfactual_conjunction}
 \alias{+.counterfactual_conjunction}
@@ -15,6 +19,14 @@
 \title{Counterfactual Conjunction}
 \usage{
 counterfactual_conjunction(...)
+
+as.counterfactual_conjunction(x)
+
+\method{as.counterfactual_conjunction}{list}(x)
+
+\method{as.counterfactual_conjunction}{counterfactual_variable}(x)
+
+\method{as.counterfactual_conjunction}{default}(x)
 
 \method{format}{counterfactual_conjunction}(x, var_sep = " /\\\\ ", ...)
 
@@ -73,6 +85,18 @@ to simply denote the \code{obs} value via superscript directly as
 }
 \value{
 \code{conj} returns an object of class \code{counterfactual_conjunction}.
+
+\code{as.counterfactual_conjunction} methods return a
+\code{counterfactual_conjunction} object, if a suitable method exists.
+
+\code{as.counterfactual_conjunction.list} returns a
+\code{counterfactual_conjunction} object.
+
+\code{as.counterfactual_conjunction.counterfactual_variable} returns a
+\code{counterfactual_conjunction} object.
+
+\code{as.counterfactual_conjunction.default} method returns a
+\code{counterfactual_conjunction} object, if a suitable method exists.
 
 \code{cf} returns an object of class \code{counterfactual_variable}.
 }

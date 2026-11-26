@@ -55,36 +55,46 @@ counterfactual_conjunction <- function(...) {
 
 #' Convert an \R object into a `counterfactual_conjunction`
 #'
+#' @rdname counterfactuals
 #' @param x An \R object.
-#' @return A `counterfactual_conjunction` object, if a suitable method exists.
-#' @noRd
+#' @return `as.counterfactual_conjunction` methods return a 
+#' `counterfactual_conjunction` object, if a suitable method exists.
+#' @export
 as.counterfactual_conjunction <- function(x) {
   UseMethod("as.counterfactual_conjunction")
 }
 
 #' Convert a `list` into a counterfactual conjunction
 #'
+#' @method as.counterfactual_conjunction list
+#' @rdname counterfactuals
 #' @param x A `list` object.
-#' @return A `counterfactual_conjunction` object.
-#' @noRd
+#' @return `as.counterfactual_conjunction.list` returns a 
+#' `counterfactual_conjunction` object.
+#' @export
 as.counterfactual_conjunction.list <- function(x) {
   do.call(counterfactual_conjunction, x)
 }
 
 #' Convert a `counterfactual_variable` into a `counterfactual_conjunction`
 #'
+#' @method as.counterfactual_conjunction counterfactual_variable
+#' @rdname counterfactuals
 #' @param x A `counterfactual_variable` object.
-#' @return A `counterfactual_conjunction` object.
-#' @noRd
+#' @return `as.counterfactual_conjunction.counterfactual_variable` returns a 
+#' `counterfactual_conjunction` object.
+#' @export
 as.counterfactual_conjunction.counterfactual_variable <- function(x) {
   counterfactual_conjunction(x)
 }
 
 #' Convert an \R object into a `counterfactual_conjunction`
 #'
+#' @rdname counterfactuals
 #' @param x An \R object.
-#' @return A `counterfactual_conjunction` object, if `x` is a counterfactual
-#' @noRd
+#' @return `as.counterfactual_conjunction.default` method returns a 
+#' `counterfactual_conjunction` object, if a suitable method exists.
+#' @export
 as.counterfactual_conjunction.default <- function(x) {
   if (is.counterfactual_conjunction(x)) {
     x
@@ -141,7 +151,7 @@ print.counterfactual_conjunction <- function(x, ...) {
       out <- structure(unique(y), class = "counterfactual_conjunction")
     } else if (is.counterfactual_variable(e2)) {
       x <- list(e2)
-      if (x %in% e1) {
+      if (cf_in(x, e1)) {
         y <- e1
       } else {
         check_conflicts(e2, e1)
@@ -157,7 +167,7 @@ print.counterfactual_conjunction <- function(x, ...) {
   } else if (is.counterfactual_variable(e1)) {
     if (is.counterfactual_conjunction(e2)) {
       x <- list(e1)
-      if (x %in% e2) {
+      if (cf_in(x, e2)) {
         y <- e2
       } else {
         check_conflicts(e1, e2)
@@ -224,7 +234,7 @@ trivial_conflicts <- function(cf_list) {
   out <- list()
   for (y in cf_list) {
     y_cf <- list(cfvar(y))
-    z <- which(x %in% y_cf)
+    z <- which(cf_in(x, y_cf))
     if (length(z) > 1L) {
       x_vals <- vapply(cf_list[z], "[[", integer(1L), "obs")
       if (length(unique(x_vals)) > 1L) {
@@ -245,7 +255,7 @@ trivial_conflicts <- function(cf_list) {
 trivial_conflict <- function(y, gamma) {
   y_cf <- list(cfvar(y))
   x <- cfvars(gamma)
-  z <- which(x %in% y_cf)
+  z <- which(cf_in(x, y_cf))
   if (length(z) > 0L) {
     xy_vals <- c(vapply(gamma[z], "[[", integer(1L), "obs"), y$obs)
     if (length(unique(xy_vals)) > 1L) {

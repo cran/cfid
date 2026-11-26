@@ -136,8 +136,12 @@ print.functional <- function(x, ...) {
 #' @param v A named `integer` vector of values to assign.
 #' @param bound An `integer` vector counting the number of times specific
 #' variables have been bound by summation.
+#' @param termwise A `logical` value. If `TRUE`, summation variables are
+#' determined by the `free_vars` attributes of the terms.
+#' @param free A `data.frame` of the summation variables, their values and
+#' their summation levels in the enclosing terms.
 #' @noRd
-assign_values <- function(x, bound, v, termwise = FALSE) {
+assign_values <- function(x, bound, v, termwise = FALSE, free = NULL) {
   sumset_vars <- vars(x$sumset)
   v_names <- names(bound)
   now_bound <- v_names %in% sumset_vars
@@ -146,13 +150,29 @@ assign_values <- function(x, bound, v, termwise = FALSE) {
   for (i in seq_along(x$sumset)) {
     x$sumset[[i]]$obs <- -bound[sumset_bound[i]]
   }
+  if (termwise) {
+    # Summation variables are identified by their values, and they are
+    # bound at the level of the summation that introduced them
+    free_x <- attr(x, "free_vars")
+    if (length(free_x) > 0L) {
+      free <- rbind(
+        free,
+        data.frame(
+          var = names(free_x),
+          val = unname(free_x),
+          level = unname(bound[names(free_x)])
+        )
+      )
+    }
+    attr(x, "free_vars") <- NULL
+  }
   if (length(x$terms) > 0) {
     for (i in seq_along(x$terms)) {
-      x$terms[[i]] <- assign_values(x$terms[[i]], bound, v, termwise)
+      x$terms[[i]] <- assign_values(x$terms[[i]], bound, v, termwise, free)
     }
   } else if (length(x$numerator) > 0) {
-    x$numerator <- assign_values(x$numerator, bound, v, termwise)
-    x$denominator <- assign_values(x$denominator, bound, v, termwise)
+    x$numerator <- assign_values(x$numerator, bound, v, termwise, free)
+    x$denominator <- assign_values(x$denominator, bound, v, termwise, free)
   } else {
     if (!is.null(x$val)) {
       return(x)
@@ -160,12 +180,20 @@ assign_values <- function(x, bound, v, termwise = FALSE) {
     if (termwise) {
       v_term <- unlist(c(evs(x$var), evs(x$cond), evs(x$do)))
       v[names(v_term)] <- v_term
-      bind <- bound > 0 & v_names %in% attr(x, "free_vars")
-      attr(x, "free_vars") <- NULL
+      bind <- logical(length(v_names))
+      level <- bound
+      for (k in seq_len(NROW(free))) {
+        f_var <- free$var[k]
+        if (f_var %in% names(v_term) && v[f_var] == free$val[k]) {
+          bind[v_names == f_var] <- TRUE
+          level[f_var] <- free$level[k]
+        }
+      }
+      v[bind] <- -level[bind]
     } else {
       bind <- bound > 0
+      v[bind] <- -bound[bind]
     }
-    v[bind] <- -bound[bind]
     var <- vars(x$var)
     cond <- vars(x$cond)
     do <- vars(x$do)
